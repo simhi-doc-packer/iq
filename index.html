@@ -644,20 +644,302 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
     return h >>> 0;
   }
 
-  /* מרכיב מבחן: מיון לפי קושי, בלי שני פריטים מאותו תחום ברצף */
-  function assemble(bandKey, count) {
-    var bank = BANKS[bandKey];
-    var per = (count === 9) ? 3 : 5;
-    var byDom = { visual: [], verbal: [], logic: [] };
-    bank.items.forEach(function (it) { byDom[it.dom].push(it); });
-    var picked = [];
-    Object.keys(byDom).forEach(function (dom) {
-      var list = byDom[dom].slice().sort(function (a, b) { return a.d - b.d; });
-      if (per >= list.length) { picked = picked.concat(list); return; }
-      for (var i = 0; i < per; i++) {
-        var idx = Math.round(i * (list.length - 1) / (per - 1));
-        picked.push(list[idx]);
+  /* ============================================================
+     מחוללי פריטים דינמיים — מאגר משתנה בכל הרצה
+     ============================================================ */
+  var GSEQ = 0;
+  function gi(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+  function gp(a) { return a[Math.floor(Math.random() * a.length)]; }
+  function gid(p) { GSEQ++; return p + GSEQ + 'x' + gi(100, 9999); }
+  function bandIdx(b) { return { '6-9': 0, '10-13': 1, '14-17': 2, '18+': 3 }[b] || 0; }
+  function dIn(band) {
+    var r = [[-2.0, 0.9], [-1.4, 1.5], [-0.8, 2.1], [-0.4, 2.7]][bandIdx(band)];
+    return Math.round((r[0] + Math.random() * (r[1] - r[0])) * 100) / 100;
+  }
+  function pickN(arr, n) {
+    var a = arr.slice(), o = [];
+    while (a.length && o.length < n) o.push(a.splice(gi(0, a.length - 1), 1)[0]);
+    return o;
+  }
+  var GS = ['circle', 'square', 'triangle', 'diamond', 'pentagon', 'hexagon', 'arrow', 'star'];
+  var GF = ['solid', 'outline', 'hatch', 'dots'];
+  var GR = [0, 45, 90, 135, 180, 225, 270, 315];
+
+  /* ---------- פריטים ויזואליים ---------- */
+  function visualMatrix(band) {
+    var sh = pickN(GS, 3), fl = pickN(GF, 3);
+    var rotBase = gp([0, 45, 90, 135]), rotStep = gp([45, 90]);
+    var bi = bandIdx(band);
+    var t = gp(bi === 0 ? [0, 1, 3] : (bi === 1 ? [0, 1, 2, 3] : [0, 1, 2, 3, 4, 5]));
+    if (t === 0) {
+      return M(gid('gm'), dIn(band), Q_MATRIX, {
+        shape: function (r) { return sh[r]; },
+        count: function (r, c) { return c + 1; },
+        fill: function () { return fl[0]; },
+        rot: function () { return 0; }
+      }, ['shape', 'count']);
+    }
+    if (t === 1) {
+      return M(gid('gm'), dIn(band), Q_MATRIX, {
+        shape: function (r, c) { return sh[c]; },
+        count: function (r) { return r + 1; },
+        fill: function () { return fl[0]; },
+        rot: function () { return 0; }
+      }, ['shape', 'count']);
+    }
+    if (t === 2) {
+      return M(gid('gm'), dIn(band), Q_MATRIX, {
+        shape: function () { return sh[0]; },
+        count: function () { return 1; },
+        fill: function (r) { return fl[r]; },
+        rot: function (r, c) { return (rotBase + rotStep * c) % 360; }
+      }, ['fill', 'rot'], [0, 90, 180, 270]);
+    }
+    if (t === 3) {
+      return M(gid('gm'), dIn(band), Q_MATRIX, {
+        shape: function (r) { return sh[r]; },
+        count: function () { return 1; },
+        fill: function (r, c) { return fl[c]; },
+        rot: function () { return 0; }
+      }, ['shape', 'fill']);
+    }
+    if (t === 4) {
+      return M(gid('gm'), dIn(band), Q_MATRIX, {
+        shape: function () { return sh[0]; },
+        count: function (r, c) { return ((r + c) % 4) + 1; },
+        fill: function (r) { return fl[r]; },
+        rot: function () { return 0; }
+      }, ['count', 'fill']);
+    }
+    return M(gid('gm'), dIn(band), Q_MATRIX, {
+      shape: function (r, c) { return sh[c]; },
+      count: function () { return 1; },
+      fill: function () { return fl[0]; },
+      rot: function (r) { return (rotBase + rotStep * r) % 360; }
+    }, ['shape', 'rot'], GR);
+  }
+
+  function visualSeries(band) {
+    var shape = gp(GS), f1 = gp(GF), f2 = gp(GF.filter(function (f) { return f !== f1; }));
+    var step = gp([45, 90, 135, 180]), base = gp(GR);
+    var bi = bandIdx(band);
+    var t = gp(bi === 0 ? [0, 2] : (bi === 1 ? [0, 1, 2] : [0, 1, 2, 3]));
+    if (t === 0) {
+      return S(gid('gs'), dIn(band), Q_SERIES,
+        [0, 1, 2, 3].map(function (i) { return { shape: shape, count: 1, fill: f1, rot: (base + step * i) % 360 }; }),
+        { shape: shape, count: 1, fill: f1, rot: (base + step * 4) % 360 }, ['rot'], GR);
+    }
+    if (t === 1) {
+      return S(gid('gs'), dIn(band), Q_SERIES,
+        [0, 1, 2, 3].map(function (i) { return { shape: shape, count: 1, fill: (i % 2 ? f2 : f1), rot: (base + step * i) % 360 }; }),
+        { shape: shape, count: 1, fill: f1, rot: (base + step * 4) % 360 }, ['rot', 'fill'], GR);
+    }
+    if (t === 2) {
+      var sh = pickN(GS, 3);
+      return S(gid('gs'), dIn(band), Q_SERIES,
+        [0, 1, 2, 3].map(function (i) { return { shape: sh[i % 3], count: 1, fill: f1, rot: 0 }; }),
+        { shape: sh[1], count: 1, fill: f1, rot: 0 }, ['shape']);
+    }
+    return S(gid('gs'), dIn(band), Q_SERIES,
+      [0, 1, 2, 3].map(function (i) { return { shape: shape, count: (i % 3) + 1, fill: f1, rot: 0 }; }),
+      { shape: shape, count: (4 % 3) + 1, fill: f1, rot: 0 }, ['count']);
+  }
+
+  function visualOdd(band) {
+    var base = { shape: gp(GS), count: gi(1, 4), fill: gp(GF), rot: gp([0, 90, 180, 270]) };
+    var oddIdx = gi(0, 5), cells = [], i;
+    for (i = 0; i < 6; i++) cells.push({ shape: base.shape, count: base.count, fill: base.fill, rot: base.rot });
+    var t = gi(0, 3), other;
+    if (t === 0) { do { other = gp(GS); } while (other === base.shape); cells[oddIdx].shape = other; }
+    else if (t === 1) { do { other = gp(GF); } while (other === base.fill); cells[oddIdx].fill = other; }
+    else if (t === 2) { do { other = gp([0, 90, 180, 270]); } while (other === base.rot); cells[oddIdx].rot = other; }
+    else { do { other = gi(1, 4); } while (other === base.count); cells[oddIdx].count = other; }
+    return O(gid('go'), dIn(band), Q_ODD, cells, oddIdx);
+  }
+
+  /* ---------- פריטים מילוליים: אנלוגיות ---------- */
+  var ANALOGY = [
+    { rel: 'young', min: 0, pairs: [['חתול', 'חתלתול'], ['פרה', 'עגל'], ['סוס', 'סייח'], ['כבשה', 'טלה'], ['תרנגולת', 'אפרוח'], ['עז', 'גדי'], ['ברווז', 'ברווזון'], ['תרנגול', 'אפרוח']] },
+    { rel: 'home', min: 0, pairs: [['דג', 'מים'], ['ציפור', 'שמיים'], ['גמל', 'מדבר'], ['דב', 'יער'], ['לוויתן', 'ים'], ['אריה', 'סוואנה'], ['פינגווין', 'קרח'], ['דב קוטב', 'קרחון']] },
+    { rel: 'sound', min: 0, pairs: [['כלב', 'נביחה'], ['חתול', 'יללה'], ['פרה', 'געייה'], ['צפרדע', 'קרקור'], ['אריה', 'שאגה'], ['סוס', 'צהלה'], ['תרנגול', 'קריאה'], ['יונה', 'המיה']] },
+    { rel: 'container', min: 0, pairs: [['מים', 'כוס'], ['מכתב', 'מעטפה'], ['דבש', 'צנצנת'], ['כסף', 'ארנק'], ['דלק', 'מכל'], ['מרק', 'קערה'], ['תפוחים', 'סלסילה'], ['חלב', 'בקבוק']] },
+    { rel: 'part', min: 1, pairs: [['גלגל', 'מכונית'], ['עלה', 'עץ'], ['חדר', 'בית'], ['אצבע', 'יד'], ['דף', 'ספר'], ['מסך', 'טלפון'], ['כנף', 'מטוס']] },
+    { rel: 'tool', min: 1, pairs: [['מסמר', 'פטיש'], ['בורג', 'מברג'], ['עיפרון', 'מחדד'], ['נייר', 'מספריים'], ['בשר', 'סכין'], ['עץ', 'מסור'], ['תפוח אדמה', 'קולפן'], ['זכוכית', 'חותך']] },
+    { rel: 'opp', min: 0, pairs: [['גדול', 'קטן'], ['חם', 'קר'], ['יום', 'לילה'], ['מהיר', 'איטי'], ['גבוה', 'נמוך'], ['שמח', 'עצוב'], ['קל', 'כבד'], ['רחב', 'צר']] },
+    { rel: 'place', min: 1, pairs: [['רופא', 'בית חולים'], ['מורה', 'בית ספר'], ['טבח', 'מטבח'], ['כבאי', 'תחנת כיבוי'], ['ספרן', 'ספרייה'], ['שוטר', 'תחנת משטרה'], ['חקלאי', 'שדה'], ['ספורטאי', 'אצטדיון']] },
+    { rel: 'maker', min: 2, pairs: [['דבורה', 'דבש'], ['פרה', 'חלב'], ['תרנגולת', 'ביצה'], ['כבשה', 'צמר'], ['עץ', 'פרי'], ['חיטה', 'קמח'], ['זית', 'שמן']] },
+    { rel: 'toolperson', min: 2, pairs: [['מברשת', 'צייר'], ['מצלמה', 'צלם'], ['סטטוסקופ', 'רופא'], ['מחבט', 'טניסאי'], ['מפתח ברגים', 'מכונאי'], ['סרגל', 'שרטט'], ['מצפן', 'ימאי'], ['שוט', 'מאלף']] },
+    { rel: 'whole', min: 2, pairs: [['טיפה', 'גשם'], ['עמוד', 'בניין'], ['חייל', 'צבא'], ['תו', 'מנגינה'], ['מילה', 'משפט'], ['שחקן', 'קבוצה'], ['גלגל שיניים', 'מכונה'], ['לבנה', 'קיר']] }
+  ];
+
+  function verbalAnalogy(band) {
+    var bi = bandIdx(band);
+    var rels = ANALOGY.filter(function (r) { return r.min <= bi; });
+    var rel = gp(rels);
+    var pairs = rel.pairs;
+    var i1 = gi(0, pairs.length - 1), i2 = gi(0, pairs.length - 1);
+    if (i1 === i2) i2 = (i2 + 1) % pairs.length;
+    var a = pairs[i1], b = pairs[i2];
+    var ans = b[1];
+    var decoys = [];
+    pairs.forEach(function (p) { if (p[1] !== ans && decoys.indexOf(p[1]) < 0) decoys.push(p[1]); });
+    decoys = pickN(decoys, 4);
+    var opts = [ans].concat(decoys);
+    return T(gid('gv'), 'verbal', dIn(band), a[0] + ' : ' + a[1] + ' — ' + b[0] + ' : ?', opts, ans, 'analogy');
+  }
+
+  /* ---------- פריטים מילוליים: מה לא שייך ---------- */
+  var CATS = [
+    { name: 'פירות', items: ['תפוח', 'בננה', 'אגס', 'ענב', 'אפרסק', 'שזיף', 'תות'], min: 0 },
+    { name: 'ירקות', items: ['מלפפון', 'עגבנייה', 'גזר', 'חסה', 'בצל', 'פלפל'], min: 0 },
+    { name: 'כלי רכב', items: ['מכונית', 'אוטובוס', 'אופניים', 'משאית', 'רכבת', 'אופנוע'], min: 0 },
+    { name: 'רהיטים', items: ['כיסא', 'שולחן', 'מיטה', 'ארון', 'ספה', 'מדף'], min: 0 },
+    { name: 'כלי כתיבה', items: ['עיפרון', 'עט', 'מחק', 'סרגל', 'מחדד', 'טוש'], min: 0 },
+    { name: 'בעלי חיים בים', items: ['דולפין', 'כריש', 'לוויתן', 'תמנון', 'מדוזה', 'סרטן'], min: 0 },
+    { name: 'עונות השנה', items: ['קיץ', 'חורף', 'אביב', 'סתיו'], min: 0 },
+    { name: 'צבעים', items: ['אדום', 'כחול', 'ירוק', 'צהוב', 'סגול', 'כתום'], min: 0 },
+    { name: 'כלי נגינה', items: ['גיטרה', 'פסנתר', 'כינור', 'חצוצרה', 'תופים', 'חליל'], min: 1 },
+    { name: 'פרחים', items: ['ורד', 'חמנייה', 'צבעוני', 'נרקיס', 'יסמין', 'רקפת'], min: 1 },
+    { name: 'מקצועות', items: ['רופא', 'מורה', 'מהנדס', 'עורך דין', 'רואה חשבון', 'אדריכל'], min: 1 },
+    { name: 'מדינות', items: ['צרפת', 'יפן', 'ברזיל', 'מצרים', 'נורווגיה', 'פרו'], min: 1 },
+    { name: 'מתכות', items: ['ברזל', 'נחושת', 'אלומיניום', 'זהב', 'כסף', 'אבץ'], min: 2 },
+    { name: 'יחידות מידה', items: ['מטר', 'קילוגרם', 'שנייה', 'ליטר', 'מעלה', 'אמפר'], min: 2 },
+    { name: 'מושגים במדע', items: ['אטום', 'מולקולה', 'תא', 'גן', 'כוח', 'אנרגיה'], min: 2 },
+    { name: 'יצירות ספרות', items: ['רומן', 'סיפור קצר', 'שיר', 'מחזה', 'מסה', 'ביוגרפיה'], min: 2 }
+  ];
+
+  function verbalOdd(band) {
+    var bi = bandIdx(band);
+    var cats = CATS.filter(function (c) { return c.min <= bi; });
+    var A = gp(cats), B = gp(cats.filter(function (c) { return c.name !== A.name; }));
+    var takeA = (bi >= 2 ? 4 : 3);
+    var inItems = pickN(A.items, takeA);
+    var outItem = gp(B.items);
+    var cells = inItems.concat([outItem]);
+    var answer = cells.indexOf(outItem);
+    return T(gid('gv'), 'verbal', dIn(band), 'איזו מילה אינה שייכת לקבוצה? ' + cells.join(', '), cells.slice(), outItem, 'odd');
+  }
+
+  /* ---------- פריטים לוגיים: סדרות מספרים ---------- */
+  function numSeries(band) {
+    var bi = bandIdx(band);
+    var t = gp(bi === 0 ? [0, 7] : (bi === 1 ? [0, 2, 3, 7] : [0, 1, 2, 3, 4, 5, 6, 7])), terms = [], ans = 0, i;
+    if (t === 0) {
+      var a = gi(1, 9), d = gi(2, 9);
+      for (i = 0; i < 4; i++) terms.push(a + d * i);
+      ans = a + d * 4;
+    } else if (t === 1) {
+      var a1 = gi(1, 4), r = gp([2, 3]);
+      for (i = 0; i < 4; i++) terms.push(a1 * Math.pow(r, i));
+      ans = a1 * Math.pow(r, 4);
+    } else if (t === 2) {
+      var k = gi(1, 3);
+      [1, 4, 9, 16].forEach(function (x) { terms.push(x * k); });
+      ans = 25 * k;
+    } else if (t === 3) {
+      var st = gi(1, 6), dd = gi(2, 4);
+      terms = [st];
+      for (i = 1; i < 4; i++) terms.push(terms[i - 1] + dd + (i - 1));
+      ans = terms[3] + dd + 3;
+    } else if (t === 4) {
+      var m = gi(1, 3);
+      terms = [m];
+      for (i = 1; i < 4; i++) terms.push(terms[i - 1] * 2 + 1);
+      ans = terms[3] * 2 + 1;
+    } else if (t === 5) {
+      var k2 = gi(1, 3);
+      [1, 3, 6, 10].forEach(function (x) { terms.push(x * k2); });
+      ans = 15 * k2;
+    } else if (t === 6) {
+      var b1 = gi(2, 9), b2 = gi(3, 7);
+      terms = [b1, b1 + b2, b1 + 1, b1 + b2 + 2];
+      ans = b1 + 2;
+    } else {
+      var a3 = gi(20, 40), d3 = gi(2, 6);
+      for (i = 0; i < 4; i++) terms.push(a3 - d3 * i);
+      ans = a3 - d3 * 4;
+    }
+    var cands = [ans + 1, ans - 1, ans + 2, ans - 2, ans + 3, ans - 3, ans + 10, ans * 2, ans + 5, ans + 7];
+    var dec = [];
+    for (i = 0; i < cands.length && dec.length < 3; i++) {
+      var v = cands[i];
+      if (v > 0 && v !== ans && dec.indexOf(v) < 0 && terms.indexOf(v) < 0) dec.push(v);
+    }
+    var opts = [ans].concat(dec).map(function (n) { return String(n); });
+    return T(gid('gl'), 'logic', dIn(band), 'מה המספר הבא? ' + terms.join(', ') + ', ?', opts, String(ans), 'series');
+  }
+
+  function numOdd(band) {
+    var k = gp([2, 3, 5]), base = gi(1, 6), terms = [], i;
+    for (i = 0; i < 4; i++) terms.push(k * (base + i));
+    var other;
+    do { other = gi(2, 45); } while (other % k === 0 || terms.indexOf(other) >= 0);
+    terms.splice(gi(0, 4), 0, other);
+    return T(gid('gl'), 'logic', dIn(band), 'איזה מספר לא שייך לקבוצה? ' + terms.join(', '),
+      terms.map(String), String(other), 'nodd');
+  }
+
+  /* ---------- בחירה מאוזנת ---------- */
+  function sigOf(it) {
+    if (it.kind === 'matrix') {
+      var g = grid3(it.rules);
+      return 'm' + g.map(function (row) { return row.map(key).join(','); }).join(';');
+    }
+    if (it.kind === 'series') return 's' + it.seq.map(key).join(',') + '>' + key(it.next);
+    if (it.kind === 'odd') return 'o' + it.cells.map(key).join(',');
+    return 't' + it.q;
+  }
+
+  function genItem(dom, band) {
+    if (dom === 'visual') {
+      var t = gi(0, 2);
+      return t === 0 ? visualMatrix(band) : (t === 1 ? visualSeries(band) : visualOdd(band));
+    }
+    if (dom === 'verbal') return Math.random() < 0.55 ? verbalAnalogy(band) : verbalOdd(band);
+    var bi2 = bandIdx(band);
+    return Math.random() < (bi2 === 0 ? 0.45 : 0.2) ? numOdd(band) : numSeries(band);
+  }
+
+  function subKey(it) { return it.kind === 'text' ? (it.sub || 'text') : it.kind; }
+
+  function pickBalanced(pool, per) {
+    var list = pool.slice().sort(function (a, b) { return a.d - b.d; });
+    var out = [], used = {}, subs = {}, n = list.length, i, j;
+    for (i = 0; i < per; i++) {
+      var lo = Math.floor(i * n / per), hi = Math.floor((i + 1) * n / per) - 1;
+      if (hi < lo) hi = lo;
+      var chosen = null;
+      for (j = 0; j < 14; j++) {
+        var cand = list[gi(lo, hi)];
+        if (cand && !used[sigOf(cand)] && (subs[subKey(cand)] || 0) < 2) { chosen = cand; break; }
       }
+      if (!chosen) {
+        for (j = 0; j < list.length; j++) {
+          if (!used[sigOf(list[j])] && (subs[subKey(list[j])] || 0) < 2) { chosen = list[j]; break; }
+        }
+      }
+      if (!chosen) {
+        for (j = 0; j < list.length; j++) { if (!used[sigOf(list[j])]) { chosen = list[j]; break; } }
+      }
+      if (chosen) { used[sigOf(chosen)] = 1; subs[subKey(chosen)] = (subs[subKey(chosen)] || 0) + 1; out.push(chosen); }
+    }
+    return out;
+  }
+
+  /* מרכיב מבחן: בחירה אקראית ומאוזנת, בלי חזרות בתוך מבחן */
+  function assemble(bandKey, count) {
+    var per = (count === 9) ? 3 : 5;
+    var statics = BANKS[bandKey].items;
+    var doms = ['visual', 'verbal', 'logic'];
+    var picked = [], seen = {};
+    doms.forEach(function (dom) {
+      var pool = statics.filter(function (it) { return it.dom === dom; }).slice();
+      var i;
+      for (i = 0; i < 30; i++) {
+        var g = genItem(dom, bandKey);
+        if (g && !seen[sigOf(g)] && !pool.some(function (x) { return sigOf(x) === sigOf(g); })) pool.push(g);
+      }
+      pickBalanced(pool, per).forEach(function (it) { seen[sigOf(it)] = 1; picked.push(it); });
     });
     var buckets = { visual: [], verbal: [], logic: [] };
     picked.forEach(function (it) { buckets[it.dom].push(it); });
@@ -713,31 +995,44 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
   }
 
   /* אומדן ראשׁ (MAP) של היכולת, עם פריור תקני */
+  function guessOf(it) {
+    var n = (it && it.options && it.options.length) ? it.options.length : 4;
+    return 1 / Math.max(3, n);
+  }
+
+  /* אומדן θ בשיטת 3PL עם פרמטר ניחוש + פריור מתון (N(0,1.15)) */
   function estimate(items, responses) {
-    var best = 0, bestL = -1e9;
-    for (var th = -4; th <= 4.0001; th += 0.01) {
-      var L = -0.5 * th * th;
-      for (var i = 0; i < items.length; i++) {
-        var p = 1 / (1 + Math.exp(-(th - items[i].d)));
-        L += responses[i] ? Math.log(Math.max(p, 1e-9)) : Math.log(Math.max(1 - p, 1e-9));
+    var lo = -3.2, hi = 3.2, step = 0.02, priorSd = 1.15;
+    var logs = [], maxL = -1e9, i, th, k;
+    for (th = lo; th <= hi + 1e-9; th += step) {
+      var L = -0.5 * (th / priorSd) * (th / priorSd);
+      for (i = 0; i < items.length; i++) {
+        var c = guessOf(items[i]);
+        var p = c + (1 - c) / (1 + Math.exp(-(th - items[i].d)));
+        p = Math.min(0.999, Math.max(0.001, p));
+        L += responses[i] ? Math.log(p) : Math.log(1 - p);
       }
-      if (L > bestL) { bestL = L; best = th; }
+      logs.push(L);
+      if (L > maxL) maxL = L;
     }
-    var info = 1;
-    for (var j = 0; j < items.length; j++) {
-      var pj = 1 / (1 + Math.exp(-(best - items[j].d)));
-      info += pj * (1 - pj);
-    }
-    return { theta: best, se: 1 / Math.sqrt(info) };
+    var wsum = 0, mean = 0;
+    for (k = 0; k < logs.length; k++) { var w = Math.exp(logs[k] - maxL); wsum += w; mean += w * (lo + k * step); }
+    mean /= wsum;
+    var varr = 0;
+    for (k = 0; k < logs.length; k++) { var w2 = Math.exp(logs[k] - maxL); var dv = (lo + k * step) - mean; varr += w2 * dv * dv; }
+    return { theta: mean, se: Math.sqrt(varr / wsum) };
   }
 
   function score(items, responses) {
     var est = estimate(items, responses);
-    var iq = Math.round(100 + 15 * est.theta);
-    iq = Math.max(40, Math.min(160, iq));
-    var pct = normalCDF(est.theta) * 100;
-    var pctRounded = Math.max(1, Math.min(99, Math.round(pct)));
-    var halfCi = Math.round(1.96 * 15 * est.se);
+    var n = items.length;
+    var theta = est.theta * 0.9;   // כיווץ קצוות: אין נורמה אמיתית מאחורי המבחן
+    var iq = Math.round(100 + 15 * theta);
+    iq = Math.max(60, Math.min(140, iq));
+    var pct = normalCDF(theta) * 100;
+    var pctRounded = Math.max(2, Math.min(98, Math.round(pct)));
+    var seEff = Math.max(est.se, n <= 9 ? 0.62 : 0.48);
+    var halfCi = Math.round(1.96 * 15 * seEff);
     var doms = { visual: [0, 0], verbal: [0, 0], logic: [0, 0] };
     items.forEach(function (it, i) {
       doms[it.dom][1]++;
@@ -746,9 +1041,9 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
     var domPct = {};
     for (var k in doms) domPct[k] = doms[k][1] ? Math.round(100 * doms[k][0] / doms[k][1]) : 0;
     return {
-      iq: iq, theta: est.theta, se: est.se,
+      iq: iq, theta: theta, se: seEff,
       percentile: pctRounded, pctExact: pct,
-      ciLow: Math.max(40, iq - halfCi), ciHigh: Math.min(160, iq + halfCi),
+      ciLow: Math.max(55, iq - halfCi), ciHigh: Math.min(145, iq + halfCi),
       domPct: domPct, domRaw: doms
     };
   }
@@ -1146,7 +1441,8 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
     rb.style.background = b.bg;
     $('#rPct').innerHTML = 'אחוזון <b>' + res.percentile + '</b> — גבוה מ־' + res.percentile +
       '% מבני קבוצת הגיל (' + num(bandLabel) + ')';
-    $('#rCi').innerHTML = 'טווח מדידה ' + num('95%') + ': ' + num(res.ciLow + '–' + res.ciHigh) + ' · ' + ageLine;
+    $('#rCi').innerHTML = 'טווח מהימנות ' + num('95%') + ': ' + num(res.ciLow + '–' + res.ciHigh) + ' · ' + ageLine +
+      '<br><span style="opacity:.8">אומדן בלבד — המבחן אינו מנורמל על מדגם אוכלוסייה.</span>';
     $('#curveBox').innerHTML = curveSVG(res.iq);
 
     $('#cmpRows').innerHTML =
