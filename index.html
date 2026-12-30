@@ -22,7 +22,7 @@ body{
   background:var(--bg); color:var(--ink); -webkit-font-smoothing:antialiased;
 }
 button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
-#app{position:fixed;inset:0;overflow:hidden}
+#app{position:fixed;inset:0;overflow:hidden;max-width:520px;margin:0 auto;background:var(--bg);box-shadow:0 0 0 1px rgba(15,23,42,.04)}
 .screen{position:absolute;inset:0;display:none;flex-direction:column;
   padding:calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 10px)}
 .screen.on{display:flex}
@@ -93,7 +93,7 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .opt:active{transform:scale(.96)}
 .opt.sel{border-color:var(--pri);background:#eef3ff;box-shadow:0 0 0 3px rgba(47,91,255,.18)}
 .opts.tall{flex-direction:column;width:100%;gap:9px}
-.opts.tall .opt{width:100%;aspect-ratio:auto;padding:15px 16px;font-size:15.5px;font-weight:600;
+.opts.tall .opt{width:100%;max-width:none;aspect-ratio:auto;padding:15px 16px;font-size:15.5px;font-weight:600;
   justify-content:flex-start;text-align:right;line-height:1.3}
 
 /* ---------- result ---------- */
